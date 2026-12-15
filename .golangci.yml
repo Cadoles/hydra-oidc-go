@@ -1,0 +1,36 @@
+# Copy of configs/go/.golangci.yml of Cadoles/standards (DEV-004): change it
+# there. Projects may enable more linters or stricter settings; disabling one
+# is an exception (GEN-004).
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - copyloopvar
+    - errorlint
+    - gocritic
+    - gosec
+    - misspell
+    - noctx
+    - nolintlint
+    - rowserrcheck
+    - sqlclosecheck
+    - unconvert
+    - usestdlibvars
+  settings:
+    nolintlint:
+      # Inline suppressions name the linter and say why (DEV-004).
+      require-explanation: true
+      require-specific: true
+  exclusions:
+    generated: lax
+    rules:
+      # Response bodies in tests come mostly from httptest; a leak ends with
+      # the test.
+      - path: _test\.go
+        linters: [bodyclose, gosec, noctx]
+
+formatters:
+  enable:
+    - gofmt

@@ -119,8 +119,8 @@ off the public route.
 ## Build & run
 
 ```bash
-go build ./... && go vet ./... && go test -race ./...
-go tool staticcheck ./... && go tool govulncheck ./...
+make lint test build      # golangci-lint, as the ci workflow runs them
+go tool govulncheck ./...
 docker build -t hydra-oidc-go .
 ```
 
