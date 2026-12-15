@@ -13,9 +13,9 @@ permissions:
 
 jobs:
   # lint, test, build and vulnerabilities: the baseline CI of the Go profile
-  # (CI-002), which runs the targets of the Makefile.
+  # (CI-002). `make lint test build` runs the same checks locally.
   ci:
-    uses: Cadoles/actions/.github/workflows/ci-go.yml@ci-go/v1
+    uses: Cadoles/actions/.github/workflows/ci-go.yml@feat/ci-go-v2
 
   # Built, never pushed: a Dockerfile or .dockerignore error shows here,
   # not at release. Actions and images are pinned by digest, bumped by

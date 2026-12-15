@@ -1,5 +1,10 @@
 GOLANGCI_LINT ?= golangci-lint
 
+# The checks of the ci-go workflow of Cadoles/actions (CI-006), with the shared
+# configuration of Cadoles/standards at the commit ci-go uses.
+STANDARDS_REF ?= 0faf612a900a9ccc848c8878e0e4ff57b389a4b2
+GOLANGCI_CONFIG := .cache/golangci-$(STANDARDS_REF).yml
+
 .DEFAULT_GOAL := help
 
 .PHONY: help fmt lint test build
@@ -10,13 +15,18 @@ help: ## List the available targets
 fmt: ## Format the code
 	go fmt ./...
 
-lint: ## Check go.mod and go.sum, and lint the code
+lint: $(GOLANGCI_CONFIG) ## Run the lint checks of ci-go
 	go mod tidy -diff
 	go mod verify
-	$(GOLANGCI_LINT) run
+	$(GOLANGCI_LINT) run --config $(GOLANGCI_CONFIG) ./...
 
-test: ## Run the unit tests
+test: ## Run the test checks of ci-go
 	go test -race ./...
 
-build: ## Build the hydra-oidc binary
+build: ## Run the build checks of ci-go, then build the hydra-oidc binary
+	go build ./...
 	CGO_ENABLED=0 go build -trimpath -o hydra-oidc ./cmd/hydra-oidc
+
+$(GOLANGCI_CONFIG):
+	mkdir -p $(@D)
+	curl -fsSL -o $@ https://raw.githubusercontent.com/Cadoles/standards/$(STANDARDS_REF)/configs/go/.golangci.yml
