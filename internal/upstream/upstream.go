@@ -42,7 +42,11 @@ type Client struct {
 	extraParams    map[string]string
 	deleteParams   []string
 	httpClient     *http.Client
+	probeClient    *http.Client
 }
+
+// probeTimeout is how long LogoutReachable waits: the user waits with it.
+const probeTimeout = 3 * time.Second
 
 // New builds the client. The redirect_uri it sends is BASE_URL followed by
 // CALLBACK_PATH, the route the app serves. It performs discovery when
@@ -126,6 +130,12 @@ func New(ctx context.Context, cfg *config.Config) (*Client, error) {
 		extraParams:    cfg.ParamsToInsert,
 		deleteParams:   cfg.ParamsToDelete,
 		httpClient:     httpClient,
+		probeClient: &http.Client{
+			Timeout: probeTimeout,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
 	}, nil
 }
 
@@ -278,6 +288,27 @@ func (c *Client) LogoutURL(idTokenHint, state, postLogoutRedirectURI string) str
 
 // CanLogout reports whether an upstream logout endpoint is configured.
 func (c *Client) CanLogout() bool { return c.logoutEndpoint != "" }
+
+// LogoutReachable asks the logout endpoint for an answer, without any
+// parameter, and returns an error when the provider is down: no answer, or a
+// 5xx. A refusal (400) is an answer. It says nothing of the browser's own way
+// to the provider, nor of what the provider will make of the id_token_hint.
+func (c *Client) LogoutReachable(ctx context.Context) error {
+	endpoint, _, _ := strings.Cut(c.logoutEndpoint, "?")
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := c.probeClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("logout endpoint: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 500 {
+		return fmt.Errorf("logout endpoint: status %d", resp.StatusCode)
+	}
+	return nil
+}
 
 // newProviderWithRetry runs OIDC discovery, retrying for up to ~30s so the app
 // survives an upstream IdP that is still booting (compose/k8s ordering).

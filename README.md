@@ -42,6 +42,35 @@ first sends the browser to the provider's logout, then shows the error at the re
 attempt asks the provider for the identity again, instead of failing the same way with the same
 one. It needs `OIDC_LOGOUT_ENDPOINT`.
 
+### A provider that does not complete the logout
+
+The provider's logout is a redirect of the browser, and the provider reports no failure: when it is
+down, the user stays on an error of the browser and nobody knows. Three settings, off by default:
+
+- `UPSTREAM_LOGOUT_CHECK` asks `OIDC_LOGOUT_ENDPOINT` for an answer before the browser is sent to
+  it (3 s at most; a 5xx is a failure, a 400 is an answer). Without one, a page waits 5 s and tries
+  again by itself; after a second failure the Hydra logout is accepted without the provider, the
+  failure is logged, and the `id_token` is kept. With `UPSTREAM_LOGOUT_ON_ERROR`, a provider that
+  does not answer is not waited for: the error of the login is shown at once.
+- `LOGOUT_FAILED_COOKIE` names a cookie (value `1`, `Path=/`, `HttpOnly`) set when the browser
+  leaves for the provider, or when the provider is given up, and removed when the browser returns
+  from it. The site the user comes back to reads it to say that the provider's session may still be
+  open. It lasts `SESSION_TTL`, and a new login removes it.
+  The site must share the host of `BASE_URL`.
+- `LOGOUT_RETRY_RETURN_URL` turns on `GET /logout/retry`, for a link in that message: it ends the
+  provider's session with the `id_token` kept, then goes to this URL. When the browser never came
+  back from the first logout, Hydra's is still waiting: the retry completes it too, and follows
+  its redirect. It returns through `LOGOUT_CALLBACK_PATH`: nothing new to declare at the provider.
+
+The check is made by the server: it does not see a provider that only the user's network cannot
+reach, nor one that refuses the `id_token_hint`. The cookie covers these. It does not cover a logout
+without an `id_token` (past `SESSION_TTL`, or one too large for a cookie): the app cannot tell that
+the provider has a session. Set `SESSION_TTL` above the length of the provider's session.
+
+The metric `provider_logouts_total{step="sent|returned|unreachable"}` follows the logouts. The gap
+between `sent` and `returned` is a trend, not a count of failures: a double click is sent twice and
+returns once, and a logout may return after the window that is read.
+
 ## Stateless design
 
 No server-side session. Cross-redirect state travels in **encrypted, signed cookies**
@@ -107,6 +136,9 @@ Each cookie is refused once older than its own lifetime, whatever the browser se
 | `AUTH_ACR` | | Overrides the upstream `acr` passed to Hydra |
 | `REDIRECT_ON_ERROR_URL` | | On error, redirect here with `?status_code&message`; else a plain status |
 | `UPSTREAM_LOGOUT_ON_ERROR` | `false` | End the provider's session before the error, when a login fails after the provider answered |
+| `UPSTREAM_LOGOUT_CHECK` | `false` | Check that the provider answers before sending it a logout; after two failures, log out without it |
+| `LOGOUT_FAILED_COOKIE` | | Name of the cookie present while the provider's session may still be open after a logout |
+| `LOGOUT_RETRY_RETURN_URL` | | Turns on `/logout/retry`, and where it goes afterwards (absolute URL) |
 | `SESSION_TTL` | `3600` | Seconds the provider's `id_token` is kept for the logout (the `oidc_session` cookie) |
 | `VERSION` | the build's | Release named in the logs and to Sentry; the image sets it at build time |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`; JSON lines on stdout |

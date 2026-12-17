@@ -159,3 +159,40 @@ func TestValidateOptions(t *testing.T) {
 		})
 	}
 }
+
+func TestLogoutFailureSettings(t *testing.T) {
+	const endpoint = "https://idp/logout?%s"
+	for name, tc := range map[string]struct {
+		env map[string]string
+		ok  bool
+	}{
+		"all set": {map[string]string{"OIDC_LOGOUT_ENDPOINT": endpoint, "UPSTREAM_LOGOUT_CHECK": "true",
+			"LOGOUT_FAILED_COOKIE": "__Host-logout_failed", "LOGOUT_RETRY_RETURN_URL": "https://www.example.test/"}, true},
+		"cookie with a space": {map[string]string{"OIDC_LOGOUT_ENDPOINT": endpoint, "LOGOUT_FAILED_COOKIE": "logout failed"}, false},
+		"cookie of the app":   {map[string]string{"OIDC_LOGOUT_ENDPOINT": endpoint, "LOGOUT_FAILED_COOKIE": "oidc_session"}, false},
+		"__Host- over http": {map[string]string{"OIDC_LOGOUT_ENDPOINT": endpoint, "LOGOUT_FAILED_COOKIE": "__Host-x",
+			"BASE_URL": "http://oidc.example.test"}, false},
+		"relative return url":           {map[string]string{"OIDC_LOGOUT_ENDPOINT": endpoint, "LOGOUT_RETRY_RETURN_URL": "/"}, false},
+		"check without endpoint":        {map[string]string{"UPSTREAM_LOGOUT_CHECK": "true"}, false},
+		"cookie without endpoint":       {map[string]string{"LOGOUT_FAILED_COOKIE": "logout_failed"}, false},
+		"retry without endpoint":        {map[string]string{"LOGOUT_RETRY_RETURN_URL": "https://www.example.test/"}, false},
+		"endpoint without scheme":       {map[string]string{"OIDC_LOGOUT_ENDPOINT": "idp.example/logout?%s", "UPSTREAM_LOGOUT_CHECK": "true"}, false},
+		"endpoint alone, as before":     {map[string]string{"OIDC_LOGOUT_ENDPOINT": "idp.example/logout?%s"}, true},
+		"return on the route, no retry": {map[string]string{"LOGOUT_CALLBACK_PATH": "/logout/retry"}, true},
+		"return on the route, retry": {map[string]string{"OIDC_LOGOUT_ENDPOINT": endpoint, "LOGOUT_CALLBACK_PATH": "/logout/retry",
+			"LOGOUT_RETRY_RETURN_URL": "https://www.example.test/"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			baseEnv(t)
+			t.Setenv("OIDC_AUTHORIZE_ENDPOINT", "https://idp/authorize")
+			t.Setenv("OIDC_TOKEN_ENDPOINT", "https://idp/token")
+			t.Setenv("OIDC_JWKS_ENDPOINT", "https://idp/jwks")
+			for k, v := range tc.env {
+				t.Setenv(k, v)
+			}
+			if _, err := Load(); (err == nil) != tc.ok {
+				t.Errorf("Load() error = %v, want ok = %v", err, tc.ok)
+			}
+		})
+	}
+}

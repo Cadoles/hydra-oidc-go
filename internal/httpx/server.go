@@ -24,9 +24,10 @@ import (
 // LOGOUT_CALLBACK_PATH, which (prefixed with BASE_URL) are also the upstream
 // redirect_uri and post_logout_redirect_uri.
 const (
-	LoginPath   = "/login"
-	ConsentPath = "/consent"
-	LogoutPath  = "/logout"
+	LoginPath       = "/login"
+	ConsentPath     = "/consent"
+	LogoutPath      = "/logout"
+	LogoutRetryPath = "/logout/retry"
 )
 
 // Deps are the collaborators a Server needs.
@@ -69,6 +70,9 @@ func (s *Server) Routes() http.Handler {
 	r.Get(ConsentPath, s.consent)
 	r.Get(LogoutPath, s.logout)
 	r.Get(s.Config.LogoutCallbackPath, s.logoutCallback)
+	if s.Config.LogoutRetryReturnURL != "" {
+		r.Get(LogoutRetryPath, s.logoutRetry)
+	}
 	return r
 }
 
