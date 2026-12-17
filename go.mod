@@ -2,7 +2,7 @@ module github.com/Cadoles/hydra-oidc-go
 
 go 1.26.4
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/caarlos0/env/v11 v11.4.1
