@@ -21,6 +21,14 @@ const (
 	LoginTechnical = "technical_error"
 )
 
+// Provider logout step label values. The provider reports no failure: a gap
+// that widens between those sent and those returned is the sign of one.
+const (
+	LogoutSent        = "sent"
+	LogoutReturned    = "returned"
+	LogoutUnreachable = "unreachable"
+)
+
 // Metrics holds the registered collectors.
 type Metrics struct {
 	reg          prometheus.Registerer
@@ -28,6 +36,7 @@ type Metrics struct {
 	httpRequests *prometheus.CounterVec
 	httpDuration *prometheus.HistogramVec
 	logins       *prometheus.CounterVec
+	logouts      *prometheus.CounterVec
 }
 
 // New registers the collectors on reg. Pass a fresh prometheus.NewRegistry()
@@ -49,8 +58,16 @@ func New(reg *prometheus.Registry) *Metrics {
 			Name: "login_attempts_total",
 			Help: "Login attempts by outcome.",
 		}, []string{"result"}),
+		logouts: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "provider_logouts_total",
+			Help: "Logouts at the provider by step: sent to it, returned from it, given up as unreachable.",
+		}, []string{"step"}),
 	}
-	reg.MustRegister(m.httpRequests, m.httpDuration, m.logins)
+	// A series that does not exist yet cannot be subtracted.
+	for _, step := range []string{LogoutSent, LogoutReturned, LogoutUnreachable} {
+		m.logouts.WithLabelValues(step)
+	}
+	reg.MustRegister(m.httpRequests, m.httpDuration, m.logins, m.logouts)
 	return m
 }
 
@@ -79,4 +96,10 @@ func (m *Metrics) Middleware(next http.Handler) http.Handler {
 // LoginOutcome counts a login attempt result (use the Login* constants).
 func (m *Metrics) LoginOutcome(result string) {
 	m.logins.WithLabelValues(result).Inc()
+}
+
+// ProviderLogout counts a step of a logout at the provider (use the Logout*
+// constants).
+func (m *Metrics) ProviderLogout(step string) {
+	m.logouts.WithLabelValues(step).Inc()
 }

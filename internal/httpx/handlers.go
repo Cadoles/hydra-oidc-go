@@ -183,6 +183,11 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if s.Config.LogoutFailedCookie != "" {
+		if _, err := r.Cookie(s.Config.LogoutFailedCookie); err == nil {
+			s.clearLogoutFailed(w)
+		}
+	}
 	// Persist the upstream id_token for RP-initiated logout (id_token_hint),
 	// once Hydra has the login: a session is kept for an accepted login only.
 	if err := s.Flow.SetSession(w, rawIDToken); err != nil {
@@ -222,21 +227,28 @@ func (s *Server) callbackReplayed(w http.ResponseWriter, r *http.Request, fs *fl
 // the user in. With UPSTREAM_LOGOUT_ON_ERROR, and a provider logout to go to,
 // the browser first ends the provider's session: the error is shown at the
 // return (logoutCallback), and the next attempt asks for the identity again.
-// Otherwise the error is shown at once.
+// Otherwise, or when the provider is unreachable, the error is shown at once.
 func (s *Server) failAfterProvider(w http.ResponseWriter, r *http.Request, idTokenHint string, status int, msg string, err error) {
 	if !s.Config.UpstreamLogoutOnError || idTokenHint == "" || !s.Upstream.CanLogout() {
 		s.errorRedirect(w, r, status, msg, err)
 		return
 	}
 	s.logError(status, msg, err)
-	state := flowstate.RandString(24)
-	if err := s.Flow.SetLogout(w, flowstate.LogoutState{State: state, ErrorStatus: status, ErrorMessage: msg}); err != nil {
-		s.Logger.Error("could not set logout state", "err", err)
+	if err := s.checkProviderLogout(r); err != nil {
+		if s.clientGone(w, r) {
+			return
+		}
+		s.Metrics.ProviderLogout(metrics.LogoutUnreachable)
+		s.Logger.Warn("provider unreachable, its session is left open", "err", err)
+		s.leaveProviderSession(w, idTokenHint)
 		s.sendError(w, r, status, msg)
 		return
 	}
 	s.Logger.Info("ending the provider's session before the error")
-	http.Redirect(w, r, s.Upstream.LogoutURL(idTokenHint, state, s.Config.BaseURL+s.Config.LogoutCallbackPath), http.StatusSeeOther)
+	if err := s.sendToProviderLogout(w, r, idTokenHint, flowstate.LogoutState{ErrorStatus: status, ErrorMessage: msg}); err != nil {
+		s.Logger.Error("could not set logout state", "err", err)
+		s.sendError(w, r, status, msg)
+	}
 }
 
 // consent handles GET /consent: auto-accepts (the bridge has no consent UI),
@@ -293,14 +305,19 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 
 	idToken, _ := s.Flow.ReadSession(r) // best-effort
 	if idToken != "" && s.Upstream.CanLogout() {
-		state := flowstate.RandString(24)
-		if err := s.Flow.SetLogout(w, flowstate.LogoutState{LogoutChallenge: challenge, State: state}); err != nil {
-			s.errorRedirect(w, r, http.StatusInternalServerError, "could not set logout state", err)
-			return
+		secondAttempt := r.URL.Query().Get(attemptParam) == "2"
+		switch err := s.checkProviderLogout(r); {
+		case err == nil:
+			if err := s.sendToProviderLogout(w, r, idToken, flowstate.LogoutState{LogoutChallenge: challenge}); err != nil {
+				s.errorRedirect(w, r, http.StatusInternalServerError, "could not set logout state", err)
+			}
+		case s.clientGone(w, r):
+		case !secondAttempt:
+			s.Logger.Warn("provider unreachable for a logout, trying again", "challenge", challenge, "err", err)
+			s.logoutWait(w, r, challenge)
+		default:
+			s.logoutWithoutProvider(w, r, challenge, idToken, err)
 		}
-		postLogout := s.Config.BaseURL + s.Config.LogoutCallbackPath
-		s.Logger.Debug("logout through the provider", "challenge", challenge)
-		http.Redirect(w, r, s.Upstream.LogoutURL(idToken, state, postLogout), http.StatusSeeOther)
 		return
 	}
 
@@ -329,6 +346,14 @@ func (s *Server) logoutCallback(w http.ResponseWriter, r *http.Request) {
 		s.errorRedirect(w, r, http.StatusForbidden, "logout state mismatch", nil)
 		return
 	}
+	if !ls.Returned {
+		s.Metrics.ProviderLogout(metrics.LogoutReturned)
+	}
+	s.clearLogoutFailed(w)
+	if ls.Retry {
+		s.logoutRetried(w, r, ls)
+		return
+	}
 	if ls.LogoutChallenge == "" {
 		// The logout that follows a failed login (failAfterProvider): the
 		// provider's session is ended, the error is shown. Already logged.
@@ -339,6 +364,12 @@ func (s *Server) logoutCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	redirect, err := s.Hydra.AcceptLogout(r.Context(), ls.LogoutChallenge)
 	if err != nil {
+		// The page may be loaded again, for Hydra's sake: the provider has
+		// returned once.
+		ls.Returned = true
+		if err := s.Flow.SetLogout(w, *ls); err != nil {
+			s.Logger.Warn("could not update logout state", "err", err)
+		}
 		s.hydraFailed(w, r, "could not accept logout", err)
 		return
 	}

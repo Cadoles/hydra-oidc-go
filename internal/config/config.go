@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -83,6 +85,19 @@ type Config struct {
 	// then asks the provider for the identity again, instead of failing the
 	// same way with the same one.
 	UpstreamLogoutOnError bool `env:"UPSTREAM_LOGOUT_ON_ERROR" envDefault:"false"`
+
+	// UpstreamLogoutCheck asks the provider's logout endpoint for an answer
+	// before the browser is sent to it: a provider that is down would keep the
+	// user on an error of the browser, the logout of Hydra left open. After two
+	// failures the logout goes on without the provider.
+	UpstreamLogoutCheck bool `env:"UPSTREAM_LOGOUT_CHECK" envDefault:"false"`
+	// LogoutFailedCookie names a cookie, sent to the whole host, that is there
+	// while the provider's session may still be open after a logout: the site
+	// the user comes back to can say so. Empty, there is none.
+	LogoutFailedCookie string `env:"LOGOUT_FAILED_COOKIE"`
+	// LogoutRetryReturnURL turns on /logout/retry, which ends the provider's
+	// session alone, and is where the browser goes afterwards.
+	LogoutRetryReturnURL string `env:"LOGOUT_RETRY_RETURN_URL"`
 
 	// SessionTTL (SESSION_TTL, in seconds) is how long the provider's
 	// id_token is kept, in an encrypted cookie, for the logout: past it, a
@@ -193,6 +208,33 @@ func (c *Config) Validate() error {
 	if c.CallbackPath == c.LogoutCallbackPath {
 		return fmt.Errorf("CALLBACK_PATH and LOGOUT_CALLBACK_PATH must differ")
 	}
+	if c.LogoutFailedCookie != "" {
+		if err := (&http.Cookie{Name: c.LogoutFailedCookie}).Valid(); err != nil {
+			return fmt.Errorf("LOGOUT_FAILED_COOKIE %q: %w", c.LogoutFailedCookie, err)
+		}
+		if strings.HasPrefix(c.LogoutFailedCookie, "oidc_") {
+			return fmt.Errorf("LOGOUT_FAILED_COOKIE %q: the oidc_ prefix is the app's own", c.LogoutFailedCookie)
+		}
+		if lower := strings.ToLower(c.LogoutFailedCookie); !c.HTTPS() && (strings.HasPrefix(lower, "__host-") || strings.HasPrefix(lower, "__secure-")) {
+			return fmt.Errorf("LOGOUT_FAILED_COOKIE %q: browsers refuse this prefix without an https BASE_URL", c.LogoutFailedCookie)
+		}
+	}
+	if c.LogoutRetryReturnURL != "" {
+		u, err := url.Parse(c.LogoutRetryReturnURL)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+			return fmt.Errorf("LOGOUT_RETRY_RETURN_URL %q must be an absolute http(s) URL", c.LogoutRetryReturnURL)
+		}
+		if c.CallbackPath == logoutRetryRoute || c.LogoutCallbackPath == logoutRetryRoute {
+			return fmt.Errorf("%s is a path of the app when LOGOUT_RETRY_RETURN_URL is set", logoutRetryRoute)
+		}
+	}
+	if c.UpstreamLogoutCheck || c.LogoutFailedCookie != "" || c.LogoutRetryReturnURL != "" {
+		endpoint, _, _ := strings.Cut(c.OIDCLogoutEndpoint, "?")
+		u, err := url.Parse(endpoint)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+			return fmt.Errorf("OIDC_LOGOUT_ENDPOINT %q must be an absolute http(s) URL for UPSTREAM_LOGOUT_CHECK, LOGOUT_FAILED_COOKIE and LOGOUT_RETRY_RETURN_URL", c.OIDCLogoutEndpoint)
+		}
+	}
 	if len(c.AppSecret) < 16 {
 		return fmt.Errorf("APP_SECRET must be at least 16 bytes")
 	}
@@ -201,6 +243,9 @@ func (c *Config) Validate() error {
 
 // reservedRoutes are the paths the app serves itself.
 var reservedRoutes = []string{"/login", "/consent", "/logout", "/health", "/metrics"}
+
+// logoutRetryRoute is served only with LOGOUT_RETRY_RETURN_URL.
+const logoutRetryRoute = "/logout/retry"
 
 // validRoute checks a configurable path: absolute, literal (the router would
 // read braces and stars as patterns), and not one of the app's own.
