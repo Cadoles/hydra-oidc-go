@@ -3,3 +3,5 @@
 cosign.key
 /hydra-oidc
 *.cdx.json
+# Shared configurations fetched by the Makefile
+.cache/

@@ -156,6 +156,7 @@ func (m *Manager) set(w http.ResponseWriter, name string, value any) error {
 	if err != nil {
 		return err
 	}
+	//nolint:gosec // G124: Secure follows the scheme of BASE_URL, false only for plain-HTTP development.
 	http.SetCookie(w, &http.Cookie{
 		Name:     name,
 		Value:    enc,
@@ -177,6 +178,7 @@ func (m *Manager) read(r *http.Request, name string, dst any) error {
 }
 
 func (m *Manager) clear(w http.ResponseWriter, name string) {
+	//nolint:gosec // G124: Secure follows the scheme of BASE_URL, false only for plain-HTTP development.
 	http.SetCookie(w, &http.Cookie{
 		Name:     name,
 		Value:    "",

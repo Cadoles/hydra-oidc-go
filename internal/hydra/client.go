@@ -155,7 +155,7 @@ func (t *adminPathRewriter) RoundTrip(req *http.Request) (*http.Response, error)
 
 func (c *SDKClient) GetLoginRequest(ctx context.Context, challenge string) (*LoginRequest, error) {
 	c.logger.Debug("hydra api", "op", "get_login_request", "challenge", challenge)
-	req, resp, err := c.api.GetOAuth2LoginRequest(ctx).LoginChallenge(challenge).Execute()
+	req, resp, err := c.api.GetOAuth2LoginRequest(ctx).LoginChallenge(challenge).Execute() //nolint:bodyclose // Execute reads and closes the body, and keeps a copy.
 	if err := apiErr("get login request", resp, err); err != nil {
 		c.logFailure(ctx, "get_login_request", challenge, err)
 		return nil, err
@@ -191,7 +191,7 @@ func (c *SDKClient) AcceptLogin(ctx context.Context, challenge string, accept Lo
 	redirect, resp, err := c.api.AcceptOAuth2LoginRequest(ctx).
 		LoginChallenge(challenge).
 		AcceptOAuth2LoginRequest(*body).
-		Execute()
+		Execute() //nolint:bodyclose // Execute reads and closes the body, and keeps a copy.
 	if err := apiErr("accept login request", resp, err); err != nil {
 		c.logFailure(ctx, "accept_login", challenge, err)
 		return "", err
@@ -201,7 +201,7 @@ func (c *SDKClient) AcceptLogin(ctx context.Context, challenge string, accept Lo
 
 func (c *SDKClient) GetConsentRequest(ctx context.Context, challenge string) (*ConsentRequest, error) {
 	c.logger.Debug("hydra api", "op", "get_consent_request", "challenge", challenge)
-	req, resp, err := c.api.GetOAuth2ConsentRequest(ctx).ConsentChallenge(challenge).Execute()
+	req, resp, err := c.api.GetOAuth2ConsentRequest(ctx).ConsentChallenge(challenge).Execute() //nolint:bodyclose // Execute reads and closes the body, and keeps a copy.
 	if err := apiErr("get consent request", resp, err); err != nil {
 		c.logFailure(ctx, "get_consent_request", challenge, err)
 		return nil, err
@@ -238,7 +238,7 @@ func (c *SDKClient) AcceptConsent(ctx context.Context, challenge string, accept 
 	redirect, resp, err := c.api.AcceptOAuth2ConsentRequest(ctx).
 		ConsentChallenge(challenge).
 		AcceptOAuth2ConsentRequest(*body).
-		Execute()
+		Execute() //nolint:bodyclose // Execute reads and closes the body, and keeps a copy.
 	if err := apiErr("accept consent request", resp, err); err != nil {
 		c.logFailure(ctx, "accept_consent", challenge, err)
 		return "", err
@@ -248,7 +248,7 @@ func (c *SDKClient) AcceptConsent(ctx context.Context, challenge string, accept 
 
 func (c *SDKClient) AcceptLogout(ctx context.Context, challenge string) (string, error) {
 	c.logger.Debug("hydra api", "op", "accept_logout", "challenge", challenge)
-	redirect, resp, err := c.api.AcceptOAuth2LogoutRequest(ctx).LogoutChallenge(challenge).Execute()
+	redirect, resp, err := c.api.AcceptOAuth2LogoutRequest(ctx).LogoutChallenge(challenge).Execute() //nolint:bodyclose // Execute reads and closes the body, and keeps a copy.
 	if err := apiErr("accept logout request", resp, err); err != nil {
 		c.logFailure(ctx, "accept_logout", challenge, err)
 		return "", err
@@ -274,7 +274,7 @@ func apiErr(op string, resp *http.Response, err error) error {
 
 	if err != nil {
 		if resp == nil {
-			return fmt.Errorf("%s: %w: %v", op, ErrUnavailable, err)
+			return fmt.Errorf("%s: %w: %w", op, ErrUnavailable, err)
 		}
 		return fmt.Errorf("%s: %w", op, err)
 	}

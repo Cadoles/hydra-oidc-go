@@ -216,7 +216,7 @@ func (c *Client) UserInfo(ctx context.Context, tok *oauth2.Token, subject string
 	if err != nil {
 		return nil, fmt.Errorf("userinfo request: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return nil, err
@@ -233,7 +233,7 @@ func (c *Client) UserInfo(ctx context.Context, tok *oauth2.Token, subject string
 			// keys are the provider's: no "none", no HMAC with a public key.
 			payload, err = c.userinfoKeys.VerifySignature(ctx, trimmed)
 			if err != nil {
-				return nil, fmt.Errorf("%w: jwt signature: %v", ErrUserInfoInvalid, err)
+				return nil, fmt.Errorf("%w: jwt signature: %w", ErrUserInfoInvalid, err)
 			}
 		} else if payload, err = jwtPayload(trimmed); err != nil {
 			return nil, fmt.Errorf("userinfo not JSON and not a decodable JWT: %w", err)

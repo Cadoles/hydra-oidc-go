@@ -53,7 +53,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.Logger.Info("login accepted, skipped by hydra", "challenge", challenge, "subject", lr.Subject)
-		http.Redirect(w, r, redirect, http.StatusSeeOther)
+		http.Redirect(w, r, redirect, http.StatusSeeOther) //nolint:gosec // G710: Hydra's redirect_to, from its admin API.
 		return
 	}
 
@@ -170,7 +170,7 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 		// The flow already went on (back button, double click): the user
 		// follows it, signed in at the provider as before.
 		s.Logger.Info("challenge no longer valid, following redirect_to", "op", "accept login")
-		http.Redirect(w, r, to, http.StatusSeeOther)
+		http.Redirect(w, r, to, http.StatusSeeOther) //nolint:gosec // G710: Hydra's redirect_to, from its admin API.
 		return
 	}
 	if err != nil {
@@ -200,7 +200,7 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Metrics.LoginOutcome(metrics.LoginSuccess)
 	s.Logger.Info("login accepted", "challenge", fs.LoginChallenge, "subject", subject)
-	http.Redirect(w, r, redirect, http.StatusSeeOther)
+	http.Redirect(w, r, redirect, http.StatusSeeOther) //nolint:gosec // G710: Hydra's redirect_to, from its admin API.
 }
 
 // callbackReplayed answers a callback that returns with the state of a login
@@ -236,7 +236,7 @@ func (s *Server) failAfterProvider(w http.ResponseWriter, r *http.Request, idTok
 		return
 	}
 	s.Logger.Info("ending the provider's session before the error")
-	http.Redirect(w, r, s.Upstream.LogoutURL(idTokenHint, state, s.Config.BaseURL+s.Config.LogoutCallbackPath), http.StatusSeeOther)
+	http.Redirect(w, r, s.Upstream.LogoutURL(idTokenHint, state, s.Config.BaseURL+s.Config.LogoutCallbackPath), http.StatusSeeOther) //nolint:gosec // G710: the provider's end_session_endpoint, from the configuration.
 }
 
 // consent handles GET /consent: auto-accepts (the bridge has no consent UI),
@@ -279,7 +279,7 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Logger.Info("consent accepted", "challenge", challenge, "subject", cr.Subject)
-	http.Redirect(w, r, redirect, http.StatusSeeOther)
+	http.Redirect(w, r, redirect, http.StatusSeeOther) //nolint:gosec // G710: Hydra's redirect_to, from its admin API.
 }
 
 // logout handles GET /logout: RP-initiated logout at the upstream IdP when we
@@ -300,7 +300,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 		}
 		postLogout := s.Config.BaseURL + s.Config.LogoutCallbackPath
 		s.Logger.Debug("logout through the provider", "challenge", challenge)
-		http.Redirect(w, r, s.Upstream.LogoutURL(idToken, state, postLogout), http.StatusSeeOther)
+		http.Redirect(w, r, s.Upstream.LogoutURL(idToken, state, postLogout), http.StatusSeeOther) //nolint:gosec // G710: the provider's end_session_endpoint, from the configuration.
 		return
 	}
 
@@ -312,7 +312,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Flow.ClearSession(w)
 	s.Logger.Info("logout accepted, without the provider", "challenge", challenge)
-	http.Redirect(w, r, redirect, http.StatusSeeOther)
+	http.Redirect(w, r, redirect, http.StatusSeeOther) //nolint:gosec // G710: Hydra's redirect_to, from its admin API.
 }
 
 // logoutCallback handles GET LOGOUT_CALLBACK_PATH: the upstream post-logout
@@ -345,7 +345,7 @@ func (s *Server) logoutCallback(w http.ResponseWriter, r *http.Request) {
 	s.Flow.ClearLogout(w)
 	s.Flow.ClearSession(w)
 	s.Logger.Info("logout accepted", "challenge", ls.LogoutChallenge)
-	http.Redirect(w, r, redirect, http.StatusSeeOther)
+	http.Redirect(w, r, redirect, http.StatusSeeOther) //nolint:gosec // G710: Hydra's redirect_to, from its admin API.
 }
 
 // hydraFailed answers a failed call to the admin API. A challenge already used
@@ -362,7 +362,7 @@ func (s *Server) hydraFailed(w http.ResponseWriter, r *http.Request, msg string,
 	// user came from.
 	if to := hydra.RedirectTo(err); to != "" {
 		s.Logger.Info("challenge no longer valid, following redirect_to", "op", msg)
-		http.Redirect(w, r, to, http.StatusSeeOther)
+		http.Redirect(w, r, to, http.StatusSeeOther) //nolint:gosec // G710: Hydra's redirect_to, from its admin API.
 		return
 	}
 	s.Logger.Info("challenge no longer valid", "op", msg, "err", err)
